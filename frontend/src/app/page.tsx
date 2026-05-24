@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { auth, db } from '@/lib/firebase';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, addDoc } from 'firebase/firestore';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 
 interface Listing {
@@ -18,6 +18,11 @@ interface Listing {
   milkProductionLiters?: number;
   sellerId?: string;
   createdAt?: any;
+  lactationNumber?: number;
+  pregnancyStatus?: boolean;
+  vaccinationStatus?: boolean;
+  sellerName?: string;
+  sellerPhone?: string;
 }
 
 export default function Home() {
@@ -26,6 +31,10 @@ export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+
+  // Tab State: 'marketplace' | 'wishlist' | 'mylistings'
+  const [activeTab, setActiveTab] = useState<string>("marketplace");
 
   // Filter States
   const [showFilters, setShowFilters] = useState(false);
@@ -34,6 +43,8 @@ export default function Home() {
   const [maxPrice, setMaxPrice] = useState<string>("");
   const [minMilk, setMinMilk] = useState<string>("All");
   const [sortOption, setSortOption] = useState<string>("newest");
+  const [vaccinatedOnly, setVaccinatedOnly] = useState<boolean>(false);
+  const [pregnantOnly, setPregnantOnly] = useState<boolean>(false);
 
   // Favorites/Wishlist State
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -47,6 +58,7 @@ export default function Home() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setIsAuthenticated(!!user);
       setUserEmail(user ? user.email : null);
+      setCurrentUserId(user ? user.uid : null);
     });
 
     const fetchListings = async () => {
@@ -117,11 +129,19 @@ export default function Home() {
   // Filtering Logic
   const filteredListings = listings
     .filter(l => {
-      // Search term match (Breed or Location or Type)
+      // Tab filter
+      if (activeTab === "wishlist") {
+        if (!favorites.includes(l.id)) return false;
+      } else if (activeTab === "mylistings") {
+        if (!currentUserId || l.sellerId !== currentUserId) return false;
+      }
+
+      // Search term match (Breed or Location or Type or Seller)
       const matchesSearch = 
         l.breed?.toLowerCase().includes(searchTerm.toLowerCase()) || 
         l.type?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        l.location?.toLowerCase().includes(searchTerm.toLowerCase());
+        l.location?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        l.sellerName?.toLowerCase().includes(searchTerm.toLowerCase());
 
       // Category match
       const matchesCategory = selectedCategory === "All" || l.type?.toLowerCase() === selectedCategory.toLowerCase();
@@ -135,10 +155,14 @@ export default function Home() {
       if (minMilk !== "All" && l.milkProductionLiters !== undefined) {
         matchesMilk = l.milkProductionLiters >= Number(minMilk);
       } else if (minMilk !== "All") {
-        matchesMilk = false; // Has no milk production specified but filter wants a value
+        matchesMilk = false; 
       }
 
-      return matchesSearch && matchesCategory && matchesMinPrice && matchesMaxPrice && matchesMilk;
+      // Health / Breeding filters
+      const matchesVaccination = !vaccinatedOnly || l.vaccinationStatus === true;
+      const matchesPregnancy = !pregnantOnly || l.pregnancyStatus === true;
+
+      return matchesSearch && matchesCategory && matchesMinPrice && matchesMaxPrice && matchesMilk && matchesVaccination && matchesPregnancy;
     })
     .sort((a, b) => {
       if (sortOption === "priceLowHigh") return a.price - b.price;
@@ -147,7 +171,9 @@ export default function Home() {
         return (b.milkProductionLiters || 0) - (a.milkProductionLiters || 0);
       }
       // default: newest
-      return 1; // Kept simple
+      const dateA = a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a.createdAt ? new Date(a.createdAt).getTime() : 0);
+      const dateB = b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+      return dateB - dateA;
     });
 
   const resetFilters = () => {
@@ -157,6 +183,107 @@ export default function Home() {
     setMinMilk("All");
     setSortOption("newest");
     setSearchTerm("");
+    setVaccinatedOnly(false);
+    setPregnantOnly(false);
+  };
+
+  const seedMockData = async () => {
+    setLoading(true);
+    const mockListings = [
+      {
+        type: "Cow",
+        breed: "Sahiwal Purebred",
+        price: 65000,
+        location: "Karnal, Haryana",
+        images: ["https://images.unsplash.com/photo-1570042225831-d98fa7577f1e?q=80&w=600&auto=format&fit=crop"],
+        ageYears: 4,
+        weightKg: 420,
+        milkProductionLiters: 16,
+        lactationNumber: 2,
+        pregnancyStatus: false,
+        vaccinationStatus: true,
+        sellerName: "Sohan Singh",
+        sellerPhone: "9876543210",
+        createdAt: new Date()
+      },
+      {
+        type: "Buffalo",
+        breed: "Murrah Premium",
+        price: 95000,
+        location: "Rohtak, Punjab",
+        images: ["https://images.unsplash.com/photo-1596733430284-f7437764b1a9?q=80&w=600&auto=format&fit=crop"],
+        ageYears: 5,
+        weightKg: 550,
+        milkProductionLiters: 22,
+        lactationNumber: 3,
+        pregnancyStatus: true,
+        vaccinationStatus: true,
+        sellerName: "Gurcharan Singh",
+        sellerPhone: "9888877777",
+        createdAt: new Date()
+      },
+      {
+        type: "Cow",
+        breed: "Gir Cow",
+        price: 75000,
+        location: "Rajkot, Gujarat",
+        images: ["https://images.unsplash.com/photo-1546182990-dffeafbe841d?q=80&w=600&auto=format&fit=crop"],
+        ageYears: 3,
+        weightKg: 380,
+        milkProductionLiters: 14,
+        lactationNumber: 1,
+        pregnancyStatus: true,
+        vaccinationStatus: true,
+        sellerName: "Ramesh Bhai",
+        sellerPhone: "9777766666",
+        createdAt: new Date()
+      },
+      {
+        type: "Goat",
+        breed: "Jamnapari Dairy",
+        price: 18000,
+        location: "Bareilly, Uttar Pradesh",
+        images: ["https://images.unsplash.com/photo-1524429656589-6633a470097c?q=80&w=600&auto=format&fit=crop"],
+        ageYears: 2,
+        weightKg: 45,
+        milkProductionLiters: 4,
+        lactationNumber: 1,
+        pregnancyStatus: false,
+        vaccinationStatus: true,
+        sellerName: "Mohammad Arif",
+        sellerPhone: "9666655555",
+        createdAt: new Date()
+      },
+      {
+        type: "Horse",
+        breed: "Marwari Stallion",
+        price: 250000,
+        location: "Jodhpur, Rajasthan",
+        images: ["https://images.unsplash.com/photo-1553284965-83fd3e82fa52?q=80&w=600&auto=format&fit=crop"],
+        ageYears: 6,
+        weightKg: 480,
+        milkProductionLiters: 0,
+        lactationNumber: 0,
+        pregnancyStatus: false,
+        vaccinationStatus: false,
+        sellerName: "Ranvijay Singh",
+        sellerPhone: "9555544444",
+        createdAt: new Date()
+      }
+    ];
+
+    try {
+      for (const item of mockListings) {
+        await addDoc(collection(db, "listings"), item);
+      }
+      alert("Successfully seeded 5 premium listings! Reloading...");
+      window.location.reload();
+    } catch (error: any) {
+      console.error("Error seeding listings:", error);
+      alert("Failed to seed data: " + error.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -304,8 +431,71 @@ export default function Home() {
                     ))}
                   </div>
                 </div>
+
+                {/* Health & Breeding Toggles */}
+                <div className="md:col-span-2 flex gap-6 mt-2 pt-2 border-t border-slate-100">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input 
+                      type="checkbox" 
+                      checked={vaccinatedOnly} 
+                      onChange={(e) => setVaccinatedOnly(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600 border-slate-300 rounded focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-bold text-slate-700">🛡️ Vaccinated Only</span>
+                  </label>
+                  
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input 
+                      type="checkbox" 
+                      checked={pregnantOnly} 
+                      onChange={(e) => setPregnantOnly(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600 border-slate-300 rounded focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-bold text-slate-700">🤰 Pregnant Only</span>
+                  </label>
+                </div>
               </div>
             </div>
+          )}
+        </div>
+      </section>
+
+      {/* Dashboard Sub-Navigation Tabs */}
+      <section className="mt-8 px-4 max-w-6xl mx-auto border-b border-slate-200">
+        <div className="flex gap-6">
+          <button
+            onClick={() => { setActiveTab("marketplace"); resetFilters(); }}
+            className={`pb-3 text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 ${
+              activeTab === "marketplace"
+                ? "border-emerald-600 text-emerald-700 font-extrabold"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            🚜 Marketplace
+          </button>
+          
+          <button
+            onClick={() => { setActiveTab("wishlist"); resetFilters(); }}
+            className={`pb-3 text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 ${
+              activeTab === "wishlist"
+                ? "border-emerald-600 text-emerald-700 font-extrabold"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            ❤️ My Wishlist ({favorites.length})
+          </button>
+
+          {isAuthenticated && (
+            <button
+              onClick={() => { setActiveTab("mylistings"); resetFilters(); }}
+              className={`pb-3 text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 ${
+                activeTab === "mylistings"
+                  ? "border-emerald-600 text-emerald-700 font-extrabold"
+                  : "border-transparent text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              👤 My Listings
+            </button>
           )}
         </div>
       </section>
@@ -342,14 +532,20 @@ export default function Home() {
             </h3>
             <p className="text-xs text-slate-500 font-medium">Showing {filteredListings.length} matching livestock ads</p>
           </div>
-          {resetFilters && (
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={seedMockData}
+              className="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-full font-bold hover:bg-emerald-100 transition-all active:scale-95"
+            >
+              🌾 Seed Demo Data
+            </button>
             <span 
               onClick={resetFilters} 
               className="text-emerald-700 text-xs font-extrabold cursor-pointer hover:underline"
             >
               Clear filters
             </span>
-          )}
+          </div>
         </div>
 
         {loading ? (
@@ -361,13 +557,21 @@ export default function Home() {
           <div className="text-center bg-white p-12 rounded-2xl border border-slate-100 shadow-sm max-w-md mx-auto">
             <div className="text-5xl mb-4">🤠</div>
             <h4 className="font-extrabold text-slate-900 mb-1">No Livestock Found</h4>
-            <p className="text-xs text-slate-500 mb-6">We couldn't find any matches. Try adjusting your search tags or price ranges.</p>
-            <button 
-              onClick={resetFilters}
-              className="px-5 py-2.5 bg-emerald-600 text-white rounded-full text-xs font-bold hover:bg-emerald-700 transition-all shadow-md"
-            >
-              Reset Search Filter
-            </button>
+            <p className="text-xs text-slate-500 mb-6">We couldn't find any matches. You can reset filters or seed demo listings for testing.</p>
+            <div className="flex justify-center gap-3">
+              <button 
+                onClick={resetFilters}
+                className="px-5 py-2.5 bg-slate-100 text-slate-800 rounded-full text-xs font-bold hover:bg-slate-200 transition-all"
+              >
+                Reset Search Filter
+              </button>
+              <button 
+                onClick={seedMockData}
+                className="px-5 py-2.5 bg-emerald-600 text-white rounded-full text-xs font-bold hover:bg-emerald-700 transition-all shadow-md"
+              >
+                🌾 Seed Demo Listings
+              </button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -430,16 +634,38 @@ export default function Home() {
                             🎂 {listing.ageYears} yrs
                           </span>
                         )}
+                        {listing.lactationNumber !== undefined && listing.lactationNumber > 0 && (
+                          <span className="text-xs font-bold text-teal-800 bg-teal-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                            🍼 {listing.lactationNumber} Calving
+                          </span>
+                        )}
+                        {listing.pregnancyStatus && (
+                          <span className="text-xs font-bold text-purple-800 bg-purple-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                            🤰 Pregnant
+                          </span>
+                        )}
+                        {listing.vaccinationStatus && (
+                          <span className="text-xs font-bold text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                            🛡️ Vaccinated
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-100 flex justify-between items-center">
-                      <span className="text-xs font-bold text-slate-500 flex items-center gap-1">
+                    <div className="pt-4 border-t border-slate-100 flex justify-between items-center gap-2">
+                      <span className="text-xs font-bold text-slate-500 truncate max-w-[120px]">
                         📍 {listing.location}
                       </span>
-                      <span className="text-xs font-bold text-emerald-600 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full">
-                        ✓ Verified
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        {listing.sellerName && (
+                          <span className="text-[10px] font-semibold text-slate-400 max-w-[80px] truncate" title={listing.sellerName}>
+                            👤 {listing.sellerName}
+                          </span>
+                        )}
+                        <span className="text-xs font-bold text-emerald-600 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full">
+                          ✓ Verified
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -503,10 +729,28 @@ export default function Home() {
                   <span className="font-bold text-slate-400">Location</span>
                   <span className="font-extrabold text-slate-800">📍 {selectedListing.location}</span>
                 </div>
+                {selectedListing.lactationNumber !== undefined && selectedListing.lactationNumber > 0 && (
+                  <div className="flex justify-between border-b border-slate-50 pb-2">
+                    <span className="font-bold text-slate-400">Calving Cycle</span>
+                    <span className="font-extrabold text-slate-800">🍼 {selectedListing.lactationNumber} Calving</span>
+                  </div>
+                )}
+                {selectedListing.pregnancyStatus !== undefined && (
+                  <div className="flex justify-between border-b border-slate-50 pb-2">
+                    <span className="font-bold text-slate-400">Pregnancy Status</span>
+                    <span className="font-extrabold text-slate-800">{selectedListing.pregnancyStatus ? "🤰 Pregnant" : "Not Pregnant"}</span>
+                  </div>
+                )}
                 <div className="flex justify-between border-b border-slate-50 pb-2">
-                  <span className="font-bold text-slate-400">Health Certification</span>
-                  <span className="font-extrabold text-emerald-600">Passed ✓</span>
+                  <span className="font-bold text-slate-400">Vaccination Status</span>
+                  <span className="font-extrabold text-emerald-600">{selectedListing.vaccinationStatus ? "🛡️ Fully Vaccinated ✓" : "Not Vaccinated"}</span>
                 </div>
+                {selectedListing.sellerName && (
+                  <div className="flex justify-between border-b border-slate-50 pb-2">
+                    <span className="font-bold text-slate-400">Seller Name</span>
+                    <span className="font-extrabold text-slate-800">👤 {selectedListing.sellerName}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pb-2">
                   <span className="font-bold text-slate-400">Seller ID</span>
                   <span className="font-mono text-xs text-slate-600">{selectedListing.sellerId || 'Farmer ID Verified'}</span>
@@ -530,19 +774,29 @@ export default function Home() {
                       required
                     ></textarea>
                     
-                    <div className="grid grid-cols-2 gap-2">
-                      <a 
-                        href="tel:+919876543210" 
-                        onClick={() => alert("Connecting simulated call to seller...")}
-                        className="py-2.5 text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        📞 Direct Call
-                      </a>
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <a 
+                          href={`tel:${selectedListing.sellerPhone || '+919876543210'}`} 
+                          onClick={() => alert(`Connecting simulated call to ${selectedListing.sellerName || 'seller'}...`)}
+                          className="py-2.5 text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          📞 Call Seller
+                        </a>
+                        <a 
+                          href={`https://wa.me/${selectedListing.sellerPhone || '919876543210'}?text=${encodeURIComponent(`Hello, I am interested in buying your ${selectedListing.breed} ${selectedListing.type} listed on Pashushala for ₹${selectedListing.price}.`)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="py-2.5 text-center bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          💬 WhatsApp Chat
+                        </a>
+                      </div>
                       <button 
                         type="submit" 
-                        className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-all shadow-md"
+                        className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-all shadow-md"
                       >
-                        ✉️ Submit Inquiry
+                        ✉️ Submit Inquiry Message
                       </button>
                     </div>
                   </form>

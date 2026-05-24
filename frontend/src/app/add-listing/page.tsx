@@ -27,11 +27,42 @@ export default function AddListing() {
     weightKg: '',
     milkProductionLiters: '',
     price: '',
-    location: ''
+    location: '',
+    lactationNumber: '',
+    pregnancyStatus: 'No',
+    vaccinationStatus: 'No',
+    sellerName: '',
+    sellerPhone: ''
   });
+
+  const [imageBase64, setImageBase64] = useState<string>('');
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
+  };
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Check size limit (Firestore document limit is 1MB, so we keep files < 400KB)
+    if (file.size > 400 * 1024) {
+      alert("Image size should be less than 400KB to ensure smooth database uploads.");
+      return;
+    }
+
+    setUploadingImage(true);
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setImageBase64(reader.result as string);
+      setUploadingImage(false);
+    };
+    reader.onerror = () => {
+      alert("Failed to read image file.");
+      setUploadingImage(false);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -40,13 +71,21 @@ export default function AddListing() {
 
     try {
       await addDoc(collection(db, "listings"), {
-        ...formData,
-        price: Number(formData.price),
+        type: formData.type,
+        breed: formData.breed,
         ageYears: Number(formData.ageYears),
         weightKg: Number(formData.weightKg),
+        milkProductionLiters: formData.milkProductionLiters ? Number(formData.milkProductionLiters) : 0,
+        price: Number(formData.price),
+        location: formData.location,
+        lactationNumber: formData.lactationNumber ? Number(formData.lactationNumber) : 0,
+        pregnancyStatus: formData.pregnancyStatus === 'Yes',
+        vaccinationStatus: formData.vaccinationStatus === 'Yes',
+        sellerName: formData.sellerName || "Verified Seller",
+        sellerPhone: formData.sellerPhone || "9876543210",
         sellerId: userId,
         createdAt: new Date(),
-        images: []
+        images: imageBase64 ? [imageBase64] : []
       });
       
       alert("Listing submitted successfully to Firebase!");
@@ -109,10 +148,72 @@ export default function AddListing() {
           </div>
         </div>
 
+        {/* Health & Breeding specs */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Vaccinated</label>
+            <select name="vaccinationStatus" value={formData.vaccinationStatus} onChange={handleChange} className="w-full p-3 rounded-lg bg-surface border border-outline/20">
+              <option value="No">No</option>
+              <option value="Yes">Yes</option>
+            </select>
+          </div>
+          {(formData.type === 'Cow' || formData.type === 'Buffalo') && (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Calving Cycle (Lactation)</label>
+                <input type="number" name="lactationNumber" value={formData.lactationNumber} onChange={handleChange} placeholder="e.g. 2" className="w-full p-3 rounded-lg bg-surface border border-outline/20" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Pregnant</label>
+                <select name="pregnancyStatus" value={formData.pregnancyStatus} onChange={handleChange} className="w-full p-3 rounded-lg bg-surface border border-outline/20">
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                </select>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Seller Info */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Seller Name</label>
+            <input type="text" name="sellerName" value={formData.sellerName} onChange={handleChange} placeholder="Your name" className="w-full p-3 rounded-lg bg-surface border border-outline/20" required />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Seller Phone Number</label>
+            <input type="tel" name="sellerPhone" value={formData.sellerPhone} onChange={handleChange} placeholder="e.g. 9876543210" className="w-full p-3 rounded-lg bg-surface border border-outline/20" required />
+          </div>
+        </div>
+
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Upload Images</label>
-          <div className="w-full h-32 border-2 border-dashed border-primary/30 rounded-xl flex items-center justify-center bg-surface">
-            <span className="text-primary text-sm font-medium">+ Select Photos</span>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Upload Animal Photo</label>
+          <div className="relative w-full min-h-[140px] border-2 border-dashed border-primary/30 rounded-xl bg-surface flex flex-col items-center justify-center p-4">
+            {imageBase64 ? (
+              <div className="flex flex-col items-center gap-2 w-full">
+                <img src={imageBase64} alt="Preview" className="max-h-32 object-contain rounded-lg border border-slate-200" />
+                <button 
+                  type="button" 
+                  onClick={() => setImageBase64('')}
+                  className="text-xs text-red-600 font-bold hover:underline"
+                >
+                  Remove Photo
+                </button>
+              </div>
+            ) : (
+              <label className="cursor-pointer flex flex-col items-center gap-1 text-center w-full py-4">
+                <span className="text-primary font-bold text-sm">
+                  {uploadingImage ? '⌛ Reading File...' : '📸 Click to Select Photo'}
+                </span>
+                <span className="text-[10px] text-gray-500">Max size 400KB (JPG/PNG)</span>
+                <input 
+                  type="file" 
+                  accept="image/*" 
+                  onChange={handleImageChange} 
+                  className="hidden" 
+                />
+              </label>
+            )}
           </div>
         </div>
 
