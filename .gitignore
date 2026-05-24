@@ -1,0 +1,25 @@
+# Root dependencies
+node_modules/
+
+# Frontend directories
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+frontend/next-env.d.ts
+frontend/.vercel
+
+# Environment files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+backend/.env
+
+# System and logs
+*.log
+.DS_Store
+Thumbs.db
+*.pem
+*.tsbuildinfo
